@@ -94,7 +94,6 @@ export async function activate(context) {
   function autoDetectSections(a) {
     const dur = Number(a?.duration) || 0;
     if (!(dur > 2)) return [];
-    const grid = a.bpm > 0 ? clamp((60 / a.bpm) * 4, 1.5, 4.5) : 4;
     const fps = Number(a.fps) || 46.875;
     const energy = a.energy || [];
     const prefix = new Float64Array(energy.length + 1);
@@ -105,48 +104,79 @@ export async function activate(context) {
       if (!(i1 > i0)) return 0;
       return (prefix[i1] - prefix[i0]) / (i1 - i0);
     };
-    const bounds = [0];
-    let last = 0;
-    const cells = Math.max(1, Math.floor(dur / grid));
-    for (let i = 2; i <= cells - 2; i += 1) {
-      const t = i * grid;
-      if (t - last < 8 || dur - t < 8) continue;
-      const prev = avg(Math.max(0, t - 3 * grid), t);
-      const next = avg(t, Math.min(dur, t + 3 * grid));
-      const change = Math.abs(next - prev);
-      if (change >= 0.15 || (prev > 0.01 && (next / prev >= 1.42 || next / prev <= 0.68))) {
-        bounds.push(t);
-        last = t;
+    const drops = (a.drops || []).slice().sort((x, y) => x.time - y.time);
+    // 1) 以分析出的 Drop 为段落边界：强 Drop 间隔 >=9s，普通 >=16s；末尾 12s 内强 Drop 保留作 outro 前界
+    const pick = [];
+    for (const d of drops) {
+      if (d.strength < 0.77) continue;
+      const last = pick[pick.length - 1];
+      const need = d.strength >= 0.88 ? 9 : 16;
+      if (last && d.time - last.time < need) continue;
+      if (d.time < 8 || dur - d.time < 2) continue;
+      pick.push(d);
+    }
+    const lastPick = pick[pick.length - 1];
+    if (dur - (lastPick?.time || 0) > 12) {
+      const endDrop = drops.filter((d) => d.time > dur - 12 && d.strength >= 0.8).sort((x, y) => y.strength - x.strength)[0];
+      if (endDrop && (!lastPick || endDrop.time - lastPick.time >= 4)) pick.push(endDrop);
+    }
+    const points = [0, ...pick.map((d) => d.time), dur].sort((x, y) => x - y);
+    // 2) 长段（>60s）再等分，避免 1–2 分钟的单一章节
+    let expanded = [points[0]];
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const s0 = points[i], e0 = points[i + 1];
+      const parts = Math.max(1, Math.ceil((e0 - s0) / 45));
+      for (let k = 1; k <= parts; k += 1) expanded.push(s0 + ((e0 - s0) * k) / parts);
+    }
+    if (expanded.length < 3 && pick.length === 0) {
+      const n = dur >= 60 ? 4 : dur >= 24 ? 3 : 2;
+      expanded = [];
+      for (let i = 0; i <= n; i += 1) expanded.push((dur * i) / n);
+    }
+    const startDropAt = (t) => pick.find((d) => Math.abs(d.time - t) < 1.3) || null;
+    const labelFor = (s0, e0, isFirst, isLast) => {
+      const mean = avg(s0, e0);
+      if (isFirst) return mean < 0.55 ? 'intro' : 'verse';
+      if (isLast) return 'outro';
+      const drop = startDropAt(s0);
+      if (drop) return drop.strength >= 0.82 ? 'drop' : 'chorus';
+      if (mean >= 0.62) return 'prechorus';
+      if (mean <= 0.42) return 'breakdown';
+      return 'verse';
+    };
+    const secs = [];
+    for (let i = 0; i < expanded.length - 1; i += 1) {
+      const s0 = expanded[i], e0 = expanded[i + 1];
+      if (e0 - s0 < 0.8) continue;
+      secs.push({ start: s0, end: e0, label: labelFor(s0, e0, i === 0, i === expanded.length - 2) });
+    }
+    // 3) 在 drop 前较长的 build-up 处再切一刀，标为 build
+    const out = [];
+    for (const sec of secs) {
+      const boundary = sec.end;
+      const bu = (a.buildUps || [])
+        .filter((b) => Math.abs(b.end - boundary) <= 0.8 && b.end - b.start >= 2.2)
+        .sort((x, y) => Math.abs(x.end - boundary) - Math.abs(y.end - boundary))[0];
+      if (bu && bu.start > sec.start + 1.6 && boundary - bu.start >= 2.2 && boundary < dur - 0.5) {
+        out.push({ start: sec.start, end: bu.start, label: sec.label });
+        out.push({ start: bu.start, end: boundary, label: 'build' });
+      } else {
+        out.push(sec);
       }
     }
-    bounds.push(dur);
-    let secs = [];
-    for (let i = 0; i < bounds.length - 1; i += 1) {
-      const s = bounds[i], e = bounds[i + 1];
-      if (e - s < 2) continue;
-      const mean = avg(s, e);
-      let label = 'verse';
-      if (i === 0) label = mean < 0.52 ? 'intro' : (mean >= 0.72 ? 'chorus' : 'verse');
-      else if (i === bounds.length - 2) label = 'outro';
-      else if (mean >= 0.76) label = 'chorus';
-      else if (mean <= 0.42) label = 'breakdown';
-      else if (mean <= 0.56) label = 'verse';
-      else label = 'prechorus';
-      if (label === 'chorus' && (a.drops || []).some((d) => Math.abs(d.time - s) < 1.6 && d.strength >= 0.72)) label = 'drop';
-      secs.push({ start: s, end: e, label });
-    }
-    if (secs.length < 2) {
-      const n = dur >= 70 ? 5 : dur >= 36 ? 4 : dur >= 16 ? 3 : 2;
-      secs = [];
-      for (let i = 0; i < n; i += 1) {
-        secs.push({
-          start: (dur * i) / n,
-          end: (dur * (i + 1)) / n,
-          label: i === 0 ? 'intro' : i === n - 1 ? 'outro' : (i === 1 ? 'verse' : 'chorus'),
-        });
+    // 最多 14 段：合并最短的中间段到前一段
+    const final = out;
+    while (final.length > 14) {
+      let idx = 1;
+      let bestLen = Infinity;
+      for (let i = 1; i < final.length - 1; i += 1) {
+        const len = final[i].end - final[i].start;
+        if (len < bestLen) { bestLen = len; idx = i; }
       }
+      final[idx - 1].end = final[idx].end;
+      final.splice(idx, 1);
     }
-    return cleanSections(secs, dur);
+    return cleanSections(final, dur);
   }
 
   async function ensureAnalysis(force = false) {
