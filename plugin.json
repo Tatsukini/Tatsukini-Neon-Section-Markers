@@ -1,0 +1,15 @@
+{
+  "name": "Tatsukini-Neon-Section-Markers",
+  "id": "tatsukini-neon-section-markers",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "entry": "index.js",
+  "description": "NEON//SCOPE 插件：歌曲段落标记（intro / verse / pre-chorus / chorus / build / drop / breakdown / bridge / outro）。自动分段 + 手动编辑；舞台顶部段落轨道与当前段落徽标、段落时间轴模块；可按段落一键生成动画动作。",
+  "author": "Tatsukini",
+  "license": "AGPL-3.0-or-later",
+  "repository": "https://github.com/Tatsukini/Tatsukini-Neon-Section-Markers",
+  "permissions": ["modules"],
+  "keywords": ["visualizer", "sections", "structure", "intro", "chorus", "drop", "markers"],
+  "entrypoints": { "main": "index.js" },
+  "depends": { "neon-scope": ">=0.1.4" }
+}
