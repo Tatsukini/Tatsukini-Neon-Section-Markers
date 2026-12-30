@@ -1,4 +1,8 @@
-适用范围：Canary 1222_04 起，必须具有插件清单列出的 API 3 扩展。
+**1.0.3 · 宿主 API 3**
+
+支持 Canary 和升级到 API 3 的 Stable。Stable 1228_01 仍为 API 1，无法安装此版本。最低宿主为 0.1.4 构建 1222_04，能力要求见 [plugin.json](plugin.json)。
+
+Canary 频道要求：Canary 1222_04 起，必须具有插件清单列出的 API 3 扩展。
 
 # Tatsukini-Neon-Section-Markers
 
@@ -45,3 +49,5 @@ Tatsukini/Tatsukini-Neon-Section-Markers
 - 标记存在本机插件存储（按音频时长 + 曲名区分），**不随 `.NEON` 工程文件迁移到别的机器**；同曲目重新导入到同一机器可恢复。
 - 舞台顶部轨道/徽标会出现在导出中；不想入片可在面板关闭两项显示（模块单独控制）。
 - 自动分段不识别 build-up 段（仅依据能量/结构；可用手动改标签为 BUILD）。
+
+本版本明确声明本地存储权限，用于保存段落标记与分析状态。
